@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +15,7 @@ import (
 
 func newTestApplication() *application {
 	return &application{
-		logger: log.New(io.Discard, "", 0),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		dishes: menu.NewMemoryStore(),
 		orders: order.NewMemoryStore(),
 	}

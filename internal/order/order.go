@@ -19,9 +19,9 @@ var (
 type Order struct {
 	ID          string      `json:"id"`
 	Area        string      `json:"area"`
-	Phone       string      `json:"phone"`
+	Phone       Phone       `json:"phone"`
 	Items       []menu.Dish `json:"items"`
-	Status      string      `json:"status"`
+	Status      string      `json:"status" swaggertype:"string"`
 	TotalSantim int         `json:"total_santim"`
 	PlacedAt    time.Time   `json:"placed_at"`
 }
@@ -30,7 +30,7 @@ type Order struct {
 func New(area, phone string, items []menu.Dish) Order {
 	return Order{
 		Area:   strings.TrimSpace(area),
-		Phone:  strings.TrimSpace(phone),
+		Phone:  Phone(strings.TrimSpace(phone)),
 		Items:  append([]menu.Dish(nil), items...),
 		Status: "placed",
 	}

@@ -1,6 +1,17 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+
+	_ "addis-eats-api/docs"
+	httpSwagger "github.com/swaggo/http-swagger"
+)
+
+// @title Addis Eats API
+// @version 1.0
+// @description Food delivery API for Addis Ababa.
+// @host localhost:8080
+// @BasePath /
 
 type middleware func(http.Handler) http.Handler
 
@@ -13,6 +24,7 @@ func chain(h http.Handler, m ...middleware) http.Handler {
 
 func (app *application) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /swagger/", httpSwagger.WrapHandler)
 
 	// Health check
 	mux.HandleFunc("GET /health", app.health)

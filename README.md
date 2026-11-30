@@ -29,6 +29,7 @@ I built this project to practice working with Go, handling HTTP requests, and or
 addis-eats-api/
 ├── cmd/
 │   └── api/
+├── docs/       # Generated Swagger documentation
 ├── internal/
 │   ├── delivery/
 │   ├── menu/
@@ -66,11 +67,16 @@ Responses include an `X-Request-Id` header. You can provide this header on a
 request to use your own correlation ID; requests are logged with their ID,
 method, path, status, and duration.
 
+Set `ENV=production` to emit JSON structured logs; development mode uses
+human-readable text logs. Swagger UI is available at
+`http://localhost:8080/swagger/index.html`.
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/health` | Check if the server is running |
+| GET | `/swagger/` | Open interactive API documentation |
 | GET | `/menu` | View all dishes |
 | GET | `/menu/{id}` | View one dish |
 | POST | `/orders` | Create an order |

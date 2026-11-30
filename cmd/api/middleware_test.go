@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestRecoverPanic(t *testing.T) {
-	app := &application{logger: log.New(io.Discard, "", 0)}
+	app := &application{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	panickingHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panic("simulated database crash")
 	})
@@ -72,6 +75,8 @@ func TestEnableCORSPreflight(t *testing.T) {
 func TestRoutesApplyMiddleware(t *testing.T) {
 	app := newTestApplication()
 	app.config.origins = []string{"http://localhost:3000"}
+	var logs bytes.Buffer
+	app.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 
 	req := httptest.NewRequest(http.MethodOptions, "/v1/orders", nil)
 	req.Header.Set("Origin", "http://localhost:3000")
@@ -89,5 +94,27 @@ func TestRoutesApplyMiddleware(t *testing.T) {
 	}
 	if got := rr.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("got X-Content-Type-Options %q, want %q", got, "nosniff")
+	}
+	var record map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatalf("decode request log: %v", err)
+	}
+	if record["request_id"] != "test-request" || record["status"] != float64(http.StatusNoContent) || record["bytes"] != float64(0) {
+		t.Errorf("request log = %v, want request ID, status 204, and 0 bytes", record)
+	}
+}
+
+func TestSwaggerRouteServesGeneratedAPI(t *testing.T) {
+	app := newTestApplication()
+	req := httptest.NewRequest(http.MethodGet, "/swagger/doc.json", nil)
+	rr := httptest.NewRecorder()
+
+	app.routes().ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /swagger/doc.json status = %d, want 200", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), `"/v1/dishes"`) {
+		t.Errorf("Swagger document does not describe the dishes endpoint")
 	}
 }

@@ -48,9 +48,15 @@ func (in createOrderRequest) Validate(v *validator.Validator) {
 }
 
 type patchOrderRequest struct {
-	Status *order.Status `json:"status"`
+	Status *order.Status `json:"status" swaggertype:"string"`
 }
 
+// @Summary Health check
+// @Description Reports whether the API is available.
+// @Tags health
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Router /v1/health [get]
 // GET /health
 func (app *application) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{
@@ -58,6 +64,17 @@ func (app *application) health(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// @Summary List dishes
+// @Description Returns a paginated, filterable list of menu items.
+// @Tags dishes
+// @Produce json
+// @Param fasting query bool false "Filter by fasting status"
+// @Param sort query string false "Sort field (name, -name, price, -price)" default(name)
+// @Param page query int false "Page number" default(1)
+// @Param limit query int false "Page size" default(20)
+// @Success 200 {object} DishListResponse
+// @Failure 400 {object} ErrorResponse
+// @Router /v1/dishes [get]
 // GET /menu
 func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -128,7 +145,7 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		app.serverError(w, err)
+		app.serverError(w, r, err)
 		return
 	}
 	if etag == "" {
@@ -140,7 +157,7 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 			Dishes []menu.Dish
 		}{page, limit, total, q, dishes})
 		if marshalErr != nil {
-			app.serverError(w, marshalErr)
+			app.serverError(w, r, marshalErr)
 			return
 		}
 		sum := sha256.Sum256(data)
@@ -172,6 +189,14 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// @Summary Fetch single dish
+// @Description Fetches details of a specific dish by ID.
+// @Tags dishes
+// @Produce json
+// @Param id path string true "Dish ID"
+// @Success 200 {object} DishResponse
+// @Failure 404 {object} ErrorResponse
+// @Router /v1/dishes/{id} [get]
 // GET /menu/{id}
 func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
@@ -188,7 +213,7 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case err != nil:
-		app.serverError(w, err)
+		app.handleError(w, r, err)
 		return
 
 	default:
@@ -197,6 +222,16 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// @Summary Create food order
+// @Description Places a new food order for delivery in a served area.
+// @Tags orders
+// @Accept json
+// @Produce json
+// @Param request body createOrderRequest true "Order details"
+// @Success 201 {object} OrderResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 422 {object} ValidationErrorResponse
+// @Router /v1/orders [post]
 // POST /orders
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -223,7 +258,7 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	v := validator.New()
 	input.Validate(v)
 	if !v.Valid() {
-		app.failedValidation(w, v.Errors)
+		app.failedValidation(w, r, v.Errors)
 		return
 	}
 
@@ -231,13 +266,13 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	for _, id := range input.DishIDs {
 		dish, err := app.dishes.ByID(id)
 		if errors.Is(err, menu.ErrNotFound) {
-			app.failedValidation(w, map[string]string{
+			app.failedValidation(w, r, map[string]string{
 				"dish_ids": fmt.Sprintf("dish %s does not exist", id),
 			})
 			return
 		}
 		if err != nil {
-			app.serverError(w, err)
+			app.serverError(w, r, err)
 			return
 		}
 		items = append(items, dish)
@@ -245,12 +280,12 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 
 	newOrder := order.New(input.Area, input.Phone, items)
 	if _, err := newOrder.ComputeTotal(); err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 
 	if err := app.orders.Create(&newOrder); err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 
@@ -262,6 +297,14 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, envelope{"data": newOrder})
 }
 
+// @Summary Fetch order details
+// @Description Retrieves an existing order by ID.
+// @Tags orders
+// @Produce json
+// @Param id path string true "Order ID"
+// @Success 200 {object} OrderResponse
+// @Failure 404 {object} ErrorResponse
+// @Router /v1/orders/{id} [get]
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -270,18 +313,30 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	store, ok := app.orders.(order.OrderLifecycleStore)
 	if !ok {
-		app.serverError(w, errors.New("order store does not support order lookup"))
+		app.serverError(w, r, errors.New("order store does not support order lookup"))
 		return
 	}
 	o, err := store.ByID(id)
 	if err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, envelope{"data": o})
 }
 
+// @Summary Update order status
+// @Description Advances the workflow status of an order one step at a time.
+// @Tags orders
+// @Accept json
+// @Produce json
+// @Param id path string true "Order ID"
+// @Param request body patchOrderRequest true "Status update"
+// @Success 200 {object} OrderResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 409 {object} ErrorResponse
+// @Router /v1/orders/{id} [patch]
 func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -290,7 +345,7 @@ func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	store, ok := app.orders.(order.OrderLifecycleStore)
 	if !ok {
-		app.serverError(w, errors.New("order store does not support status updates"))
+		app.serverError(w, r, errors.New("order store does not support status updates"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
@@ -306,12 +361,12 @@ func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Status == nil {
-		app.failedValidation(w, map[string]string{"status": "must be provided"})
+		app.failedValidation(w, r, map[string]string{"status": "must be provided"})
 		return
 	}
 	updated, err := store.UpdateStatus(id, *input.Status)
 	if err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -329,7 +384,7 @@ func (app *application) cancelOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		app.serverError(w, err)
+		app.serverError(w, r, err)
 		return
 	}
 
@@ -341,7 +396,7 @@ func (app *application) cancelOrder(w http.ResponseWriter, r *http.Request) {
 func (app *application) listOrders(w http.ResponseWriter, r *http.Request) {
 	orders, err := app.orders.All()
 	if err != nil {
-		app.serverError(w, err)
+		app.serverError(w, r, err)
 		return
 	}
 

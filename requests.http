@@ -1,0 +1,29 @@
+### Multiple validation failures
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{
+  "area": "Ayat",
+  "phone": "9112233",
+  "dish_ids": ["d1", "d1"]
+}
+
+### Normalized phone success (+251911223344 -> 0911223344)
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{
+  "area": "Bole",
+  "phone": "+251911223344",
+  "dish_ids": ["d1", "d2"]
+}
+
+### Unknown dish ID
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{
+  "area": "Bole",
+  "phone": "0911223344",
+  "dish_ids": ["d999"]
+}

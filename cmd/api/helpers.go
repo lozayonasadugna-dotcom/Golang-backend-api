@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,6 +22,16 @@ func newID() (string, error) {
 }
 
 type envelope map[string]any
+
+func (app *application) loggerFor(r *http.Request) *slog.Logger {
+	if logger, ok := r.Context().Value(loggerKey).(*slog.Logger); ok && logger != nil {
+		return logger
+	}
+	if app.logger != nil {
+		return app.logger
+	}
+	return slog.Default()
+}
 
 // writeJSON sends data as a JSON response.
 func writeJSON(w http.ResponseWriter, status int, data envelope) {
@@ -41,11 +52,6 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, envelope{
 		"error": map[string]string{"message": msg},
 	})
-}
-
-func (app *application) serverError(w http.ResponseWriter, err error) {
-	app.logger.Println("SERVER ERROR:", err)
-	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
 func (app *application) notFound(w http.ResponseWriter, message string) {

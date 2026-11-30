@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -12,13 +12,15 @@ import (
 )
 
 type config struct {
+	addr    string
+	env     string
 	origins []string
 }
 
 // application holds the dependencies shared by handlers.
 type application struct {
 	config config
-	logger *log.Logger
+	logger *slog.Logger
 	dishes menu.DishReader
 	orders order.OrderStore
 }
@@ -39,19 +41,29 @@ func corsOrigins() []string {
 }
 
 func main() {
-	logger := log.New(os.Stdout, "", log.LstdFlags)
-
-	app := &application{
-		config: config{origins: corsOrigins()},
-		logger: logger,
-		dishes: menu.NewMemoryStore(),
-		orders: order.NewMemoryStore(),
+	env := os.Getenv("ENV")
+	if env == "" {
+		env = "development"
 	}
 
 	addr := os.Getenv("API_ADDR")
-
 	if addr == "" {
 		addr = ":8080"
+	}
+
+	var handler slog.Handler
+	if env == "development" {
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
+	} else {
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	}
+	logger := slog.New(handler)
+
+	app := &application{
+		config: config{addr: addr, env: env, origins: corsOrigins()},
+		logger: logger,
+		dishes: menu.NewMemoryStore(),
+		orders: order.NewMemoryStore(),
 	}
 
 	srv := &http.Server{
@@ -62,7 +74,9 @@ func main() {
 		IdleTimeout:  time.Minute,
 	}
 
-	logger.Printf("Starting server on %s", addr)
-
-	log.Fatal(srv.ListenAndServe())
+	logger.Info("starting server", "addr", addr, "env", env, "version", "1.0.0")
+	if err := srv.ListenAndServe(); err != nil {
+		logger.Error("server startup failed", "err", err)
+		os.Exit(1)
+	}
 }
