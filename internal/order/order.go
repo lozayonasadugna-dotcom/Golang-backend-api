@@ -18,6 +18,8 @@ var (
 // Order represents one customer's order.
 type Order struct {
 	ID          string      `json:"id"`
+	UserID      string      `json:"user_id"`
+	CourierID   string      `json:"courier_id,omitempty"`
 	Area        string      `json:"area"`
 	Phone       Phone       `json:"phone"`
 	Items       []menu.Dish `json:"items"`
@@ -34,6 +36,12 @@ func New(area, phone string, items []menu.Dish) Order {
 		Items:  append([]menu.Dish(nil), items...),
 		Status: "placed",
 	}
+}
+
+func NewForUser(userID, area, phone string, items []menu.Dish) Order {
+	o := New(area, phone, items)
+	o.UserID = userID
+	return o
 }
 
 // ComputeTotal calculates the subtotal, service fee, and delivery fee.
@@ -72,4 +80,8 @@ type OrderStore interface {
 type OrderLifecycleStore interface {
 	ByID(id string) (Order, error)
 	UpdateStatus(id string, status Status) (Order, error)
+}
+
+type OrderPageStore interface {
+	Page(filter Filter, page, limit int) ([]Order, int, error)
 }
