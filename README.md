@@ -71,6 +71,19 @@ Set `ENV=production` to emit JSON structured logs; development mode uses
 human-readable text logs. Swagger UI is available at
 `http://localhost:8080/swagger/index.html`.
 
+## Authentication
+
+Order endpoints require a bearer access token. Use `POST /v1/auth/login` with a
+phone number and password to receive access and refresh tokens. Refresh tokens
+are single-use and can be rotated with `POST /v1/auth/refresh`.
+
+The in-memory development users are `0911223344` / `Customer123!`,
+`0922334455` / `Courier123!`, and `0933445566` / `Restaurant123!`. These are
+sample credentials only. Set a strong `JWT_SECRET` before running with
+`ENV=production`; the server refuses to start in other environments without a
+32-character secret. Demo accounts are disabled outside development; connect a
+persistent user store to provision production accounts.
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
@@ -80,8 +93,10 @@ human-readable text logs. Swagger UI is available at
 | GET | `/menu` | View all dishes |
 | GET | `/menu/{id}` | View one dish |
 | POST | `/orders` | Create an order |
-| GET | `/orders` | View all orders |
+| GET | `/orders` | View orders allowed for your role |
 | DELETE | `/orders/{id}` | Cancel an order |
+| POST | `/v1/auth/login` | Sign in and receive tokens |
+| POST | `/v1/auth/refresh` | Rotate a refresh token |
 
 The versioned API aliases are also available: `GET /v1/health`, `GET /v1/dishes`,
 `GET /v1/dishes/{id}`, `GET /v1/orders`, `POST /v1/orders`,
