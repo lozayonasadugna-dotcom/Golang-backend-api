@@ -5,7 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
+
+	"addis-eats-api/internal/authentication"
+	"addis-eats-api/internal/user"
 )
 
 // contextKey uses an unexported custom type to prevent collision with third-party context keys [10, 11].
@@ -14,6 +18,7 @@ type contextKey string
 const (
 	requestIDKey contextKey = "requestID"
 	loggerKey    contextKey = "logger"
+	userKey      contextKey = "user"
 )
 
 // requestIDFrom extracts the request correlation ID from the request context [11].
@@ -23,6 +28,11 @@ func requestIDFrom(r *http.Request) string {
 		return "unknown"
 	}
 	return id
+}
+
+func authenticatedUserFrom(r *http.Request) (*auth.Claims, bool) {
+	claims, ok := r.Context().Value(userKey).(*auth.Claims)
+	return claims, ok
 }
 
 // statusWriter wraps http.ResponseWriter via struct embedding to capture the HTTP status code [8, 9].
@@ -136,4 +146,43 @@ func (app *application) enableCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (app *application) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Authorization")
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || raw == "" {
+			app.invalidToken(w, r)
+			return
+		}
+
+		claims, err := app.tokens.VerifyAccessToken(raw)
+		if err != nil || claims.Subject == "" || !slices.Contains([]user.Role{
+			user.RoleCustomer, user.RoleCourier, user.RoleRestaurant,
+		}, user.Role(claims.Role)) {
+			app.invalidToken(w, r)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), userKey, claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (app *application) requireRole(roles ...user.Role) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, ok := authenticatedUserFrom(r)
+			if !ok {
+				app.invalidToken(w, r)
+				return
+			}
+			if !slices.Contains(roles, user.Role(claims.Role)) {
+				app.forbidden(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
