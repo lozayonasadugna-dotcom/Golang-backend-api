@@ -44,9 +44,24 @@ definitions:
       phone:
         type: string
     type: object
+  main.envelope:
+    additionalProperties: {}
+    type: object
+  main.loginRequest:
+    properties:
+      password:
+        type: string
+      phone:
+        type: string
+    type: object
   main.patchOrderRequest:
     properties:
       status:
+        type: string
+    type: object
+  main.refreshRequest:
+    properties:
+      refresh_token:
         type: string
     type: object
   menu.Dish:
@@ -66,6 +81,8 @@ definitions:
     properties:
       area:
         type: string
+      courier_id:
+        type: string
       id:
         type: string
       items:
@@ -80,6 +97,8 @@ definitions:
         type: string
       total_santim:
         type: integer
+      user_id:
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -88,6 +107,96 @@ info:
   title: Addis Eats API
   version: "1.0"
 paths:
+  /orders/{id}:
+    delete:
+      description: Cancels an order owned by the authenticated customer while its
+        status is placed.
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Cancel an order
+      tags:
+      - orders
+  /v1/auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates a user and returns access and refresh tokens.
+      parameters:
+      - description: User credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/main.loginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: User login
+      tags:
+      - auth
+  /v1/auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Rotates a single-use refresh token and returns a fresh token pair.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/main.refreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Refresh access token
+      tags:
+      - auth
   /v1/dishes:
     get:
       description: Returns a paginated, filterable list of menu items.
@@ -163,6 +272,40 @@ paths:
       tags:
       - health
   /v1/orders:
+    get:
+      description: Returns orders visible to the authenticated user, with optional
+        pagination and status filtering.
+      parameters:
+      - description: Filter by order status
+        in: query
+        name: status
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DishListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: List orders
+      tags:
+      - orders
     post:
       consumes:
       - application/json
@@ -185,10 +328,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: Unprocessable Entity
           schema:
             $ref: '#/definitions/main.ValidationErrorResponse'
+      security:
+      - bearerAuth: []
       summary: Create food order
       tags:
       - orders
@@ -208,10 +361,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/main.OrderResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - bearerAuth: []
       summary: Fetch order details
       tags:
       - orders
@@ -242,6 +401,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: Not Found
           schema:
@@ -250,7 +413,15 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - bearerAuth: []
       summary: Update order status
       tags:
       - orders
+securityDefinitions:
+  bearerAuth:
+    description: Enter 'Bearer ' followed by a signed JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"
