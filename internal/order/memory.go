@@ -77,6 +77,45 @@ func (s *MemoryStore) All() ([]Order, error) {
 	return orders, nil
 }
 
+func (s *MemoryStore) Page(filter Filter, page, limit int) ([]Order, int, error) {
+	if page < 1 || limit < 1 {
+		return nil, 0, fmt.Errorf("page and limit must be positive")
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	filtered := make([]Order, 0, len(s.orders))
+	for _, o := range s.orders {
+		if filter.UserID != "" && o.UserID != filter.UserID {
+			continue
+		}
+		if filter.CourierID != "" && o.CourierID != "" && o.CourierID != filter.CourierID {
+			continue
+		}
+		if filter.Status != "" && o.Status != filter.Status {
+			continue
+		}
+		o.Items = append([]menu.Dish(nil), o.Items...)
+		filtered = append(filtered, o)
+	}
+
+	sort.Slice(filtered, func(i, j int) bool {
+		if filtered[i].PlacedAt.Equal(filtered[j].PlacedAt) {
+			return filtered[i].ID < filtered[j].ID
+		}
+		return filtered[i].PlacedAt.Before(filtered[j].PlacedAt)
+	})
+
+	total := len(filtered)
+	if total == 0 || page > 1+(total-1)/limit {
+		return []Order{}, total, nil
+	}
+	start := (page - 1) * limit
+	end := min(start+limit, total)
+	return filtered[start:end], total, nil
+}
+
 // ByID returns a copy of the order with the requested ID.
 func (s *MemoryStore) ByID(id string) (Order, error) {
 	s.mu.RLock()
