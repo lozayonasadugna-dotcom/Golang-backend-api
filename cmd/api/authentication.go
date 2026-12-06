@@ -17,6 +17,16 @@ type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+// @Summary User login
+// @Description Authenticates a user and returns access and refresh tokens.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body loginRequest true "User credentials"
+// @Success 200 {object} envelope
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Router /v1/auth/login [post]
 func (app *application) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
 
@@ -57,6 +67,16 @@ func (app *application) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{"data": pair})
 }
 
+// @Summary Refresh access token
+// @Description Rotates a single-use refresh token and returns a fresh token pair.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body refreshRequest true "Refresh token"
+// @Success 200 {object} envelope
+// @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Router /v1/auth/refresh [post]
 func (app *application) refresh(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
 
