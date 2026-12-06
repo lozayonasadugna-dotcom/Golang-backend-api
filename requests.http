@@ -1,5 +1,23 @@
+### Sign in as a development customer
+POST http://localhost:8080/v1/auth/login
+Content-Type: application/json
+
+{
+  "phone": "0911223344",
+  "password": "Customer123!"
+}
+
+### Refresh tokens using the refresh_token from the login response
+POST http://localhost:8080/v1/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "paste-refresh-token-here"
+}
+
 ### Multiple validation failures
 POST http://localhost:8080/v1/orders
+Authorization: Bearer paste-access-token-here
 Content-Type: application/json
 
 {
@@ -10,6 +28,7 @@ Content-Type: application/json
 
 ### Normalized phone success (+251911223344 -> 0911223344)
 POST http://localhost:8080/v1/orders
+Authorization: Bearer paste-access-token-here
 Content-Type: application/json
 
 {
@@ -20,6 +39,7 @@ Content-Type: application/json
 
 ### Unknown dish ID
 POST http://localhost:8080/v1/orders
+Authorization: Bearer paste-access-token-here
 Content-Type: application/json
 
 {
