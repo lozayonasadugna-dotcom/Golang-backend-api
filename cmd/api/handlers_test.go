@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"addis-eats-api/internal/authentication"
 	"addis-eats-api/internal/menu"
 	"addis-eats-api/internal/order"
+	"addis-eats-api/internal/user"
 )
 
 func newTestApplication() *application {
@@ -18,7 +20,28 @@ func newTestApplication() *application {
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		dishes: menu.NewMemoryStore(),
 		orders: order.NewMemoryStore(),
+		users:  user.NewMemoryStore(),
+		tokens: auth.NewTokenService("test-secret-for-authentication"),
 	}
+}
+
+func withTestIdentity(t *testing.T, app *application, req *http.Request, identity user.User) *http.Request {
+	t.Helper()
+	pair, err := app.tokens.GeneratePair(identity)
+	if err != nil {
+		t.Fatalf("generate test token: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+pair.AccessToken)
+	return req
+}
+
+func withTestPhone(t *testing.T, app *application, req *http.Request, phone string) *http.Request {
+	t.Helper()
+	identity, err := app.users.ByPhone(phone)
+	if err != nil {
+		t.Fatalf("get test user %q: %v", phone, err)
+	}
+	return withTestIdentity(t, app, req, identity)
 }
 
 func TestCreateOrderCalculatesPriceFromMenu(t *testing.T) {
@@ -26,9 +49,10 @@ func TestCreateOrderCalculatesPriceFromMenu(t *testing.T) {
 	body := `{"area":"Bole","phone":"0911223344","dish_ids":["d1"]}`
 	req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	withTestPhone(t, app, req, "0911223344")
 	rec := httptest.NewRecorder()
 
-	app.createOrder(rec, req)
+	app.routes().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusCreated, rec.Body)
@@ -54,7 +78,9 @@ func TestCreateOrderCalculatesPriceFromMenu(t *testing.T) {
 	}
 
 	listRec := httptest.NewRecorder()
-	app.listOrders(listRec, httptest.NewRequest(http.MethodGet, "/orders", nil))
+	listReq := httptest.NewRequest(http.MethodGet, "/orders", nil)
+	withTestPhone(t, app, listReq, "0911223344")
+	app.routes().ServeHTTP(listRec, listReq)
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /orders status = %d, want %d", listRec.Code, http.StatusOK)
 	}
@@ -75,9 +101,10 @@ func TestCreateOrderRejectsClientSuppliedTotal(t *testing.T) {
 	body := `{"area":"Bole","phone":"0911223344","dish_ids":["d1"],"total_santim":1}`
 	req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	withTestPhone(t, app, req, "0911223344")
 	rec := httptest.NewRecorder()
 
-	app.createOrder(rec, req)
+	app.routes().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
@@ -89,6 +116,7 @@ func TestCreateOrderNormalisesPhoneAndReturnsFieldErrors(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/orders",
 		strings.NewReader(`{"area":" Bole ","phone":"+251 911-223344","dish_ids":["d1"]}`))
 	req.Header.Set("Content-Type", "application/json")
+	withTestPhone(t, app, req, "0911223344")
 	rec := httptest.NewRecorder()
 
 	app.routes().ServeHTTP(rec, req)
@@ -109,6 +137,7 @@ func TestCreateOrderNormalisesPhoneAndReturnsFieldErrors(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/orders",
 		strings.NewReader(`{"area":"Ayat","phone":"9112233","dish_ids":["d1","d1"]}`))
 	req.Header.Set("Content-Type", "application/json")
+	withTestPhone(t, app, req, "0911223344")
 	rec = httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
 
@@ -132,6 +161,7 @@ func TestCreateOrderNormalisesPhoneAndReturnsFieldErrors(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/orders",
 		strings.NewReader(`{"area":"Bole","phone":"0911223344","dish_ids":["d999"]}`))
 	req.Header.Set("Content-Type", "application/json")
+	withTestPhone(t, app, req, "0911223344")
 	rec = httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "dish d999 does not exist") {
@@ -200,7 +230,7 @@ func TestListDishesSupportsPaginationAndETags(t *testing.T) {
 
 func TestOrderStatusRequiresSequentialTransitions(t *testing.T) {
 	app := newTestApplication()
-	newOrder := order.New("Bole", "0911223344", []menu.Dish{{ID: "d1", PriceSantim: 12000}})
+	newOrder := order.NewForUser("u-7f3a", "Bole", "0911223344", []menu.Dish{{ID: "d1", PriceSantim: 12000}})
 	if _, err := newOrder.ComputeTotal(); err != nil {
 		t.Fatalf("compute total: %v", err)
 	}
@@ -210,6 +240,7 @@ func TestOrderStatusRequiresSequentialTransitions(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPatch, "/v1/orders/"+newOrder.ID,
 		strings.NewReader(`{"status":"accepted"}`))
+	withTestPhone(t, app, req, "0933445566")
 	rec := httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -218,6 +249,7 @@ func TestOrderStatusRequiresSequentialTransitions(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodPatch, "/v1/orders/"+newOrder.ID,
 		strings.NewReader(`{"status":"delivered"}`))
+	withTestPhone(t, app, req, "0933445566")
 	rec = httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict {
