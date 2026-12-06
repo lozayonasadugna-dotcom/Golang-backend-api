@@ -114,7 +114,9 @@ func TestSwaggerRouteServesGeneratedAPI(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /swagger/doc.json status = %d, want 200", rr.Code)
 	}
-	if !strings.Contains(rr.Body.String(), `"/v1/dishes"`) {
-		t.Errorf("Swagger document does not describe the dishes endpoint")
+	for _, path := range []string{`"/v1/dishes"`, `"/v1/auth/login"`, `"/v1/orders"`, `"bearerAuth"`} {
+		if !strings.Contains(rr.Body.String(), path) {
+			t.Errorf("Swagger document does not contain %s", path)
+		}
 	}
 }
