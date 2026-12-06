@@ -55,6 +55,10 @@ func NewMemoryStore() Store {
 	}
 }
 
+func NewEmptyMemoryStore() Store {
+	return &MemoryStore{users: make(map[string]User)}
+}
+
 func (s *MemoryStore) ByPhone(phone string) (User, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
