@@ -16,6 +16,7 @@ import (
 	"addis-eats-api/internal/delivery"
 	"addis-eats-api/internal/menu"
 	"addis-eats-api/internal/order"
+	"addis-eats-api/internal/user"
 	"addis-eats-api/internal/validator"
 )
 
@@ -227,13 +228,22 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 // @Tags orders
 // @Accept json
 // @Produce json
+// @Security bearerAuth
 // @Param request body createOrderRequest true "Order details"
 // @Success 201 {object} OrderResponse
 // @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
+// @Failure 403 {object} ErrorResponse
 // @Failure 422 {object} ValidationErrorResponse
 // @Router /v1/orders [post]
 // POST /orders
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
+	claims, ok := authenticatedUserFrom(r)
+	if !ok {
+		app.invalidToken(w, r)
+		return
+	}
+
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !strings.EqualFold(mediaType, "application/json") {
 		app.badRequest(w, "Content-Type must be application/json")
@@ -278,7 +288,7 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 		items = append(items, dish)
 	}
 
-	newOrder := order.New(input.Area, input.Phone, items)
+	newOrder := order.NewForUser(claims.Subject, input.Area, input.Phone, items)
 	if _, err := newOrder.ComputeTotal(); err != nil {
 		app.handleError(w, r, err)
 		return
@@ -288,6 +298,7 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 		app.handleError(w, r, err)
 		return
 	}
+	app.loggerFor(r).Info("order created", "user_id", claims.Subject)
 
 	location := "/orders/" + newOrder.ID
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
@@ -301,11 +312,19 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 // @Description Retrieves an existing order by ID.
 // @Tags orders
 // @Produce json
+// @Security bearerAuth
 // @Param id path string true "Order ID"
 // @Success 200 {object} OrderResponse
+// @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
 // @Router /v1/orders/{id} [get]
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
+	claims, ok := authenticatedUserFrom(r)
+	if !ok {
+		app.invalidToken(w, r)
+		return
+	}
+
 	id, err := readID(r)
 	if err != nil {
 		app.notFound(w, "order not found")
@@ -318,7 +337,11 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	o, err := store.ByID(id)
 	if err != nil {
-		app.handleError(w, r, err)
+		app.notFound(w, "order not found")
+		return
+	}
+	if !app.canView(claims, o) {
+		app.notFound(w, "order not found")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -330,14 +353,22 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 // @Tags orders
 // @Accept json
 // @Produce json
+// @Security bearerAuth
 // @Param id path string true "Order ID"
 // @Param request body patchOrderRequest true "Status update"
 // @Success 200 {object} OrderResponse
 // @Failure 400 {object} ErrorResponse
+// @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
 // @Failure 409 {object} ErrorResponse
 // @Router /v1/orders/{id} [patch]
 func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
+	claims, ok := authenticatedUserFrom(r)
+	if !ok {
+		app.invalidToken(w, r)
+		return
+	}
+
 	id, err := readID(r)
 	if err != nil {
 		app.notFound(w, "order not found")
@@ -346,6 +377,11 @@ func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
 	store, ok := app.orders.(order.OrderLifecycleStore)
 	if !ok {
 		app.serverError(w, r, errors.New("order store does not support status updates"))
+		return
+	}
+	existing, err := store.ByID(id)
+	if err != nil || !app.canModify(claims, existing) {
+		app.notFound(w, "order not found")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
@@ -373,11 +409,37 @@ func (app *application) patchOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, envelope{"data": updated})
 }
 
+// @Summary Cancel an order
+// @Description Cancels an order owned by the authenticated customer while its status is placed.
+// @Tags orders
+// @Produce json
+// @Security bearerAuth
+// @Param id path string true "Order ID"
+// @Success 200 {object} envelope
+// @Failure 401 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Router /orders/{id} [delete]
 // DELETE /orders/{id}
 func (app *application) cancelOrder(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.PathValue("id"))
+	claims, ok := authenticatedUserFrom(r)
+	if !ok {
+		app.invalidToken(w, r)
+		return
+	}
 
-	err := app.orders.Cancel(id)
+	id := strings.TrimSpace(r.PathValue("id"))
+	store, ok := app.orders.(order.OrderLifecycleStore)
+	if !ok {
+		app.serverError(w, r, errors.New("order store does not support order lookup"))
+		return
+	}
+	existing, err := store.ByID(id)
+	if err != nil || !app.canCancel(claims, existing) {
+		app.notFound(w, "order not found")
+		return
+	}
+
+	err = app.orders.Cancel(id)
 	if err != nil {
 		if errors.Is(err, order.ErrNotFound) {
 			app.notFound(w, "order not found")
@@ -393,12 +455,72 @@ func (app *application) cancelOrder(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// @Summary List orders
+// @Description Returns orders visible to the authenticated user, with optional pagination and status filtering.
+// @Tags orders
+// @Produce json
+// @Security bearerAuth
+// @Param status query string false "Filter by order status"
+// @Param page query int false "Page number" default(1)
+// @Param limit query int false "Page size" default(20)
+// @Success 200 {object} DishListResponse
+// @Failure 401 {object} ErrorResponse
+// @Router /v1/orders [get]
 func (app *application) listOrders(w http.ResponseWriter, r *http.Request) {
-	orders, err := app.orders.All()
-	if err != nil {
-		app.serverError(w, r, err)
+	claims, ok := authenticatedUserFrom(r)
+	if !ok {
+		app.invalidToken(w, r)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, envelope{"data": orders})
+	query := r.URL.Query()
+	page, err := readInt(query, "page", 1)
+	if err != nil || page < 1 {
+		app.badRequest(w, "page must be a positive integer")
+		return
+	}
+	limit, err := readInt(query, "limit", 20)
+	if err != nil || limit < 1 {
+		app.badRequest(w, "limit must be a positive integer")
+		return
+	}
+	limit = min(limit, 100)
+
+	status := readString(query, "status", "")
+	if status != "" {
+		if _, err := order.ParseStatus(status); err != nil {
+			app.badRequest(w, "unknown order status: "+status)
+			return
+		}
+	}
+	filter := order.Filter{Status: status}
+	switch user.Role(claims.Role) {
+	case user.RoleCustomer:
+		filter.UserID = claims.Subject
+	case user.RoleCourier:
+		filter.CourierID = claims.Subject
+	}
+
+	store, ok := app.orders.(order.OrderPageStore)
+	if !ok {
+		app.serverError(w, r, errors.New("order store does not support filtered listing"))
+		return
+	}
+	orders, total, err := store.Page(filter, page, limit)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+
+	pages := int(math.Ceil(float64(total) / float64(limit)))
+	if pages == 0 {
+		pages = 1
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, envelope{
+		"data": orders,
+		"meta": map[string]any{
+			"page": page, "limit": limit, "total": total, "pages": pages,
+		},
+	})
 }
