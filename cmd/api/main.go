@@ -21,12 +21,13 @@ type config struct {
 
 // application holds the dependencies shared by handlers.
 type application struct {
-	config config
-	logger *slog.Logger
-	dishes menu.DishReader
-	orders order.OrderStore
-	users  user.Store
-	tokens *auth.TokenService
+	config  config
+	logger  *slog.Logger
+	dishes  menu.DishReader
+	orders  order.OrderStore
+	users   user.Store
+	tokens  *auth.TokenService
+	limiter *rateLimiter
 }
 
 func corsOrigins() []string {
@@ -84,12 +85,13 @@ func main() {
 	}
 
 	app := &application{
-		config: config{addr: addr, env: env, origins: corsOrigins()},
-		logger: logger,
-		dishes: menu.NewMemoryStore(),
-		orders: order.NewMemoryStore(),
-		users:  users,
-		tokens: auth.NewTokenService(jwtSecret),
+		config:  config{addr: addr, env: env, origins: corsOrigins()},
+		logger:  logger,
+		dishes:  menu.NewMemoryStore(),
+		orders:  order.NewMemoryStore(),
+		users:   users,
+		tokens:  auth.NewTokenService(jwtSecret),
+		limiter: newRateLimiter(),
 	}
 
 	srv := &http.Server{
