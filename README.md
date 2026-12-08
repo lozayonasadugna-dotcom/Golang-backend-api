@@ -71,6 +71,28 @@ Set `ENV=production` to emit JSON structured logs; development mode uses
 human-readable text logs. Swagger UI is available at
 `http://localhost:8080/swagger/index.html`.
 
+Requests are limited to 2 per second per client IP, with a burst allowance of
+4. Login allows 5 attempts per minute per client IP. Throttled responses return
+HTTP 429 and a `Retry-After` header.
+
+## Docker
+
+Build the image from the project directory:
+
+```bash
+docker build -t addis-eats-api .
+```
+
+Run it in development mode:
+
+```bash
+docker run --rm -p 8080:8080 addis-eats-api
+```
+
+For production, provide a strong `JWT_SECRET` and `ENV=production`. The current
+in-memory user store has no production accounts; configure a persistent user
+store before deploying for real users.
+
 ## Authentication
 
 Order endpoints require a bearer access token. Use `POST /v1/auth/login` with a
