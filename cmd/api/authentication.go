@@ -26,8 +26,13 @@ type refreshRequest struct {
 // @Success 200 {object} envelope
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
+// @Failure 429 {object} ErrorResponse
 // @Router /v1/auth/login [post]
 func (app *application) login(w http.ResponseWriter, r *http.Request) {
+	if !app.loginRateLimit(w, r) {
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
 
 	var in loginRequest
