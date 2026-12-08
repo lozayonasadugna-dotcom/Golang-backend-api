@@ -17,11 +17,12 @@ import (
 
 func newTestApplication() *application {
 	return &application{
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		dishes: menu.NewMemoryStore(),
-		orders: order.NewMemoryStore(),
-		users:  user.NewMemoryStore(),
-		tokens: auth.NewTokenService("test-secret-for-authentication"),
+		logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		dishes:  menu.NewMemoryStore(),
+		orders:  order.NewMemoryStore(),
+		users:   user.NewMemoryStore(),
+		tokens:  auth.NewTokenService("test-secret-for-authentication"),
+		limiter: newRateLimiter(),
 	}
 }
 
