@@ -69,6 +69,7 @@ func (app *application) routes() http.Handler {
 		app.logRequest,
 		app.secureHeaders,
 		app.enableCORS,
+		app.rateLimit,
 	)
 }
 
